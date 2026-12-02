@@ -31,10 +31,16 @@ def get_current_user(
         User.email == email
     ).first()
 
-    if user is None:
+    if user is None or not user.is_active:
         raise HTTPException(
             status_code=401,
             detail="User not found"
         )
 
+    return user
+
+
+def require_operator(user: User = Depends(get_current_user)) -> User:
+    if user.role != "operator":
+        raise HTTPException(403, "Operator access is required")
     return user

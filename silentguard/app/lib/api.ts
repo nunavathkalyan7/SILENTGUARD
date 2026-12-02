@@ -1,246 +1,61 @@
-const API_URL = "http://127.0.0.1:8000";
+export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
 
-export { API_URL };
+export type Profile = { id: number; name: string; email: string; role: string };
+export type Alert = {
+  id: number; sensor_id: number; noise_level: number; threshold: number;
+  message: string; status: string; created_at: string;
+};
+export type SensorDetails = {
+  name: string; location: string; latitude: number; longitude: number; noise_threshold: number;
+};
+export type Sensor = SensorDetails & {
+  id: number; status: string; current_noise: number; created_at: string;
+};
+export type Reading = {
+  id: number; sensor_id: number; noise_level: number; recorded_at: string;
+};
 
+export async function request<T>(path: string, options: RequestInit = {}, authenticated = true): Promise<T> {
+  const headers = new Headers(options.headers);
+  const token = authenticated ? localStorage.getItem("token") : null;
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  if (typeof options.body === "string") headers.set("Content-Type", "application/json");
 
-// ==========================================
-// GET TOKEN
-// ==========================================
-
-function getToken() {
-  if (typeof window === "undefined") {
-    return null;
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}${path}`, { ...options, cache: "no-store", headers });
+  } catch {
+    throw new Error("Could not reach the SilentGuard API.");
+  }
+  if (response.status === 401 && token && localStorage.getItem("token") === token) {
+    localStorage.removeItem("token");
+    window.location.replace("/login");
   }
 
-  return localStorage.getItem("token");
+  const data = await response.json().catch(() => null);
+  if (response.ok && data !== null) return data as T;
+  if (Array.isArray(data?.detail)) {
+    throw new Error(data.detail.map((error: { msg: string }) => error.msg).join(", "));
+  }
+  throw new Error(typeof data?.detail === "string" ? data.detail : `Request failed (HTTP ${response.status}).`);
 }
 
-
-// ==========================================
-// HANDLE RESPONSE
-// ==========================================
-
-async function handleResponse(response: Response) {
-
-  const data = await response.json();
-
-  if (response.ok) {
-    return data;
-  }
-
-
-  // FastAPI validation errors
-
-  if (Array.isArray(data.detail)) {
-
-    const message = data.detail
-      .map((error: any) => error.msg)
-      .join(", ");
-
-    throw new Error(message);
-  }
-
-
-  // Normal FastAPI error
-
-  if (typeof data.detail === "string") {
-    throw new Error(data.detail);
-  }
-
-
-  throw new Error("Request failed");
+export function getSensors() {
+  return request<Sensor[]>("/sensors/");
 }
 
-
-// ==========================================
-// GET SENSORS
-// ==========================================
-
-export async function getSensors() {
-
-  const token = getToken();
-
-  const response = await fetch(
-    `${API_URL}/sensors/`,
-    {
-      method: "GET",
-
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-
-      cache: "no-store",
-    }
-  );
-
-  return handleResponse(response);
+export function createSensor(sensor: SensorDetails) {
+  return request<Sensor>("/sensors/", { method: "POST", body: JSON.stringify(sensor) });
 }
 
-
-// ==========================================
-// CREATE SENSOR
-// ==========================================
-
-export async function createSensor(
-  sensor: {
-    name: string;
-    location: string;
-    latitude: number;
-    longitude: number;
-  }
-) {
-
-  const token = getToken();
-
-  const response = await fetch(
-    `${API_URL}/sensors/`,
-    {
-      method: "POST",
-
-      headers: {
-        "Content-Type": "application/json",
-
-        Authorization: `Bearer ${token}`,
-      },
-
-      body: JSON.stringify(sensor),
-    }
-  );
-
-  return handleResponse(response);
+export function updateSensor(id: number, sensor: SensorDetails) {
+  return request<Sensor>(`/sensors/${id}`, { method: "PUT", body: JSON.stringify(sensor) });
 }
 
-
-// ==========================================
-// UPDATE SENSOR
-// ==========================================
-
-export async function updateSensor(
-  id: number,
-  sensor: {
-    name: string;
-    location: string;
-    latitude: number;
-    longitude: number;
-    status: string;
-    current_noise: number;
-  }
-) {
-
-  const token = getToken();
-
-  const response = await fetch(
-    `${API_URL}/sensors/${id}`,
-    {
-      method: "PUT",
-
-      headers: {
-        "Content-Type": "application/json",
-
-        Authorization: `Bearer ${token}`,
-      },
-
-      body: JSON.stringify(sensor),
-    }
-  );
-
-  return handleResponse(response);
+export function deleteSensor(id: number) {
+  return request(`/sensors/${id}`, { method: "DELETE" });
 }
 
-
-// ==========================================
-// DELETE SENSOR
-// ==========================================
-
-export async function deleteSensor(
-  id: number
-) {
-
-  const token = getToken();
-
-  const response = await fetch(
-    `${API_URL}/sensors/${id}`,
-    {
-      method: "DELETE",
-
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-
-      cache: "no-store",
-    }
-  );
-
-  return handleResponse(response);
-}
-
-
-// ==========================================
-// GET READINGS
-// ==========================================
-
-export async function getReadings(
-  sensorId: number
-) {
-
-  const token = getToken();
-
-  const response = await fetch(
-    `${API_URL}/readings/${sensorId}?t=${Date.now()}`,
-    {
-      method: "GET",
-
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-
-      cache: "no-store",
-    }
-  );
-
-
-  const data = await response.json();
-
-
-  if (!response.ok) {
-
-    console.error(
-      "Readings API error:",
-      response.status,
-      data
-    );
-
-
-    if (
-      Array.isArray(data.detail)
-    ) {
-
-      const message = data.detail
-        .map(
-          (error: any) =>
-            error.msg
-        )
-        .join(", ");
-
-      throw new Error(message);
-    }
-
-
-    if (
-      typeof data.detail === "string"
-    ) {
-
-      throw new Error(
-        data.detail
-      );
-    }
-
-
-    throw new Error(
-      "Failed to load readings"
-    );
-  }
-
-
-  return data;
+export function getReadings(id: number, limit?: number) {
+  return request<Reading[]>(`/readings/${id}${limit ? `?limit=${limit}` : ""}`);
 }

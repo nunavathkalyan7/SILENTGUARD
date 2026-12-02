@@ -1,189 +1,43 @@
 "use client";
 
-import {
-  Bell,
-  Lock,
-  Save,
-  User,
-  Volume2,
-} from "lucide-react";
+import { useState, type FormEvent } from "react";
+import { request } from "../../lib/api";
 
 export default function SettingsPage() {
+  const [message, setMessage] = useState("");
+  const [saving, setSaving] = useState(false);
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    if (data.get("password") !== data.get("confirm")) {
+      setMessage("New passwords must match.");
+      return;
+    }
+    setSaving(true);
+    try {
+      await request("/auth/password", { method: "PUT", body: JSON.stringify({
+        current_password: data.get("current"), password: data.get("password"),
+      }) });
+      form.reset();
+      setMessage("Password updated.");
+    } catch (err) {
+      setMessage((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
   return (
-    <div className="space-y-8">
-      {/* Header */}
-      <section>
-        <h1 className="text-3xl font-bold text-slate-900">
-          Settings
-        </h1>
-
-        <p className="mt-2 text-slate-600">
-          Manage your account, notifications and system configuration.
-        </p>
-      </section>
-
-      {/* Profile */}
-      <section className="rounded-2xl bg-white p-6 shadow-sm">
-        <div className="mb-6 flex items-center gap-3">
-          <User className="text-blue-600" />
-          <h2 className="text-xl font-semibold">
-            Administrator Profile
-          </h2>
-        </div>
-
-        <div className="grid gap-5 md:grid-cols-2">
-          <div>
-            <label className="mb-2 block text-sm font-medium">
-              Full Name
-            </label>
-
-            <input
-              type="text"
-              defaultValue="Administrator"
-              className="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-blue-500"
-            />
-          </div>
-
-          <div>
-            <label className="mb-2 block text-sm font-medium">
-              Email Address
-            </label>
-
-            <input
-              type="email"
-              defaultValue="admin@silentguard.com"
-              className="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-blue-500"
-            />
-          </div>
-        </div>
-      </section>
-
-      {/* Noise Threshold */}
-      <section className="rounded-2xl bg-white p-6 shadow-sm">
-        <div className="mb-6 flex items-center gap-3">
-          <Volume2 className="text-red-500" />
-          <h2 className="text-xl font-semibold">
-            Noise Threshold
-          </h2>
-        </div>
-
-        <div className="grid gap-5 md:grid-cols-3">
-          <div>
-            <label className="mb-2 block text-sm font-medium">
-              Normal (dB)
-            </label>
-
-            <input
-              type="number"
-              defaultValue={70}
-              className="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-blue-500"
-            />
-          </div>
-
-          <div>
-            <label className="mb-2 block text-sm font-medium">
-              Warning (dB)
-            </label>
-
-            <input
-              type="number"
-              defaultValue={85}
-              className="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-blue-500"
-            />
-          </div>
-
-          <div>
-            <label className="mb-2 block text-sm font-medium">
-              Critical (dB)
-            </label>
-
-            <input
-              type="number"
-              defaultValue={95}
-              className="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-blue-500"
-            />
-          </div>
-        </div>
-      </section>
-
-      {/* Notifications */}
-      <section className="rounded-2xl bg-white p-6 shadow-sm">
-        <div className="mb-6 flex items-center gap-3">
-          <Bell className="text-yellow-500" />
-          <h2 className="text-xl font-semibold">
-            Notifications
-          </h2>
-        </div>
-
-        <div className="space-y-4">
-          <label className="flex items-center justify-between rounded-xl border border-slate-200 p-4">
-            <span>Email Notifications</span>
-
-            <input
-              type="checkbox"
-              defaultChecked
-              className="h-5 w-5"
-            />
-          </label>
-
-          <label className="flex items-center justify-between rounded-xl border border-slate-200 p-4">
-            <span>SMS Notifications</span>
-
-            <input
-              type="checkbox"
-              className="h-5 w-5"
-            />
-          </label>
-
-          <label className="flex items-center justify-between rounded-xl border border-slate-200 p-4">
-            <span>Critical Alerts Only</span>
-
-            <input
-              type="checkbox"
-              defaultChecked
-              className="h-5 w-5"
-            />
-          </label>
-        </div>
-      </section>
-
-      {/* Change Password */}
-      <section className="rounded-2xl bg-white p-6 shadow-sm">
-        <div className="mb-6 flex items-center gap-3">
-          <Lock className="text-green-600" />
-          <h2 className="text-xl font-semibold">
-            Change Password
-          </h2>
-        </div>
-
-        <div className="grid gap-5 md:grid-cols-3">
-          <input
-            type="password"
-            placeholder="Current Password"
-            className="rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-blue-500"
-          />
-
-          <input
-            type="password"
-            placeholder="New Password"
-            className="rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-blue-500"
-          />
-
-          <input
-            type="password"
-            placeholder="Confirm Password"
-            className="rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-blue-500"
-          />
-        </div>
-      </section>
-
-      {/* Save Button */}
-      <div className="flex justify-end">
-        <button className="flex items-center gap-2 rounded-xl bg-blue-600 px-6 py-3 font-semibold text-white transition hover:bg-blue-700">
-          <Save size={18} />
-          Save Changes
-        </button>
-      </div>
-    </div>
+    <section className="space-y-4">
+      <h1 className="text-3xl font-bold">Settings</h1>
+      <form onSubmit={save} className="grid max-w-lg gap-4 rounded-lg bg-white p-5">
+        <h2 className="text-xl font-semibold">Change password</h2>
+        <label className="grid gap-1">Current password<input name="current" type="password" autoComplete="current-password" className="rounded border p-2" required /></label>
+        <label className="grid gap-1">New password<input name="password" type="password" autoComplete="new-password" className="rounded border p-2" minLength={8} required /></label>
+        <label className="grid gap-1">Confirm new password<input name="confirm" type="password" autoComplete="new-password" className="rounded border p-2" minLength={8} required /></label>
+        <button className="rounded bg-blue-700 p-2 text-white disabled:opacity-50" disabled={saving}>Update password</button>
+        {message && <p role="status">{message}</p>}
+      </form>
+    </section>
   );
 }

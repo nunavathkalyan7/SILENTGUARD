@@ -1,5 +1,10 @@
 import "./globals.css";
-import "maplibre-gl/dist/maplibre-gl.css";
+import type { Metadata } from "next";
+
+export const metadata: Metadata = {
+  title: "SilentGuard",
+  description: "Sensor noise monitoring and alerts",
+};
 
 export default function RootLayout({
   children,

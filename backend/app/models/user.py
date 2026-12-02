@@ -14,3 +14,4 @@ class User(Base):
     password = Column(String(255), nullable=False)
 
     is_active = Column(Boolean, default=True)
+    role = Column(String(16), nullable=False, default="viewer", server_default="viewer")

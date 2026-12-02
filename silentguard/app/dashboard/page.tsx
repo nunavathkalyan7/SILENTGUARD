@@ -1,72 +1,40 @@
-import {
-  Volume2,
-  TriangleAlert,
-  RadioTower,
-  Activity,
-} from "lucide-react";
+"use client";
 
-import StatCard from "@/components/dashboard/StatCard";
-import NoiseChart from "@/components/dashboard/NoiseChart";
-import RecentActivity from "@/components/dashboard/RecentActivity";
-import AlertTable from "@/components/dashboard/AlertTable";
-import SensorStatus from "@/components/dashboard/SensorStatus";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { request, type Alert, type Sensor } from "../lib/api";
 
 export default function DashboardPage() {
+  const [data, setData] = useState<{ sensors: Sensor[]; alerts: Alert[] }>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    Promise.all([request<Sensor[]>("/sensors/"), request<Alert[]>("/alerts/")])
+      .then(([sensors, alerts]) => setData({ sensors, alerts }))
+      .catch((err: Error) => setError(err.message));
+  }, []);
+  const online = data?.sensors.filter((sensor) => sensor.status === "Online") ?? [];
   return (
-    <main className="space-y-8">
-      {/* Header */}
-      <section>
-        <h1 className="text-3xl font-bold text-slate-900">
-          SilentGuard Dashboard
-        </h1>
-
-        <p className="mt-2 text-slate-600">
-          Real-time Noise Pollution Monitoring System
-        </p>
-      </section>
-
-      {/* Statistics */}
-      <section className="grid gap-6 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard
-          title="Average Noise"
-          value="72 dB"
-          icon={<Volume2 size={26} />}
-          color="bg-blue-600"
-        />
-
-        <StatCard
-          title="Maximum Noise"
-          value="98 dB"
-          icon={<TriangleAlert size={26} />}
-          color="bg-red-500"
-        />
-
-        <StatCard
-          title="Active Raspberry Pis"
-          value="4"
-          icon={<RadioTower size={26} />}
-          color="bg-green-600"
-        />
-
-        <StatCard
-          title="Alerts Today"
-          value="15"
-          icon={<Activity size={26} />}
-          color="bg-yellow-500"
-        />
-      </section>
-
-      {/* Chart + Map */}
-    <section className="grid gap-6 xl:grid-cols-2">
-  <NoiseChart />
-  <RecentActivity />
-</section>
-
-      {/* Alerts + Status */}
-      <section className="grid gap-6 xl:grid-cols-2">
-        <AlertTable />
-        <SensorStatus />
-      </section>
-    </main>
+    <section className="space-y-5">
+      <h1 className="text-3xl font-bold">SilentGuard dashboard</h1>
+      {error && <p role="alert">{error}</p>}
+      {!data && !error && <p role="status">Loading dashboard…</p>}
+      {data && <>
+        <dl className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {[
+            ["Registered sensors", data.sensors.length],
+            ["Online sensors", online.length],
+            ["Average latest reading", online.length ? `${(online.reduce((sum, sensor) => sum + sensor.current_noise, 0) / online.length).toFixed(1)} dB` : "No readings"],
+            ["Active alerts", data.alerts.filter((alert) => alert.status === "Active").length],
+          ].map(([label, value]) => <div className="rounded-lg bg-white p-5" key={label}>
+            <dt className="text-slate-700">{label}</dt><dd className="mt-2 text-2xl font-bold">{value}</dd>
+          </div>)}
+        </dl>
+        <h2 className="text-xl font-semibold">Recent alerts</h2>
+        {data.alerts.length === 0 ? <p>No alerts recorded.</p> : <ul className="space-y-2">
+          {data.alerts.slice(0, 5).map((alert) => <li key={alert.id} className="rounded bg-white p-4">{alert.message}</li>)}
+        </ul>}
+        <Link href="/dashboard/live" className="text-blue-700 underline">Open live monitoring</Link>
+      </>}
+    </section>
   );
 }

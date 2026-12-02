@@ -5,7 +5,6 @@ import {
   Plus,
   Search,
   Wifi,
-  BatteryCharging,
   MapPin,
   SquarePen,
   Trash2,
@@ -19,6 +18,7 @@ import {
   createSensor,
   updateSensor,
   deleteSensor,
+  type Sensor,
 } from "../../lib/api";
 
 
@@ -26,16 +26,7 @@ import {
 // SENSOR TYPE
 // ==========================================
 
-type Sensor = {
-  id: number;
-  name: string;
-  location: string;
-  latitude: number;
-  longitude: number;
-  status: string;
-  current_noise: number;
-  created_at: string;
-};
+import { useCanOperate } from "../../lib/auth";
 
 
 // ==========================================
@@ -43,6 +34,7 @@ type Sensor = {
 // ==========================================
 
 export default function SensorsPage() {
+  const canOperate = useCanOperate();
 
   const [sensors, setSensors] = useState<Sensor[]>([]);
 
@@ -75,9 +67,7 @@ export default function SensorsPage() {
 
   const [longitude, setLongitude] = useState("");
 
-  const [status, setStatus] = useState("Offline");
-
-  const [currentNoise, setCurrentNoise] = useState("0");
+  const [threshold, setThreshold] = useState("85");
 
   const [saving, setSaving] = useState(false);
 
@@ -115,9 +105,9 @@ export default function SensorsPage() {
   // Load sensors when page opens
 
   useEffect(() => {
-
-    loadSensors();
-
+    getSensors().then(setSensors)
+      .catch((err: Error) => setError(err.message))
+      .finally(() => setLoading(false));
   }, []);
 
 
@@ -137,9 +127,7 @@ export default function SensorsPage() {
 
     setLongitude("");
 
-    setStatus("Offline");
-
-    setCurrentNoise("0");
+    setThreshold("85");
 
     setShowModal(true);
 
@@ -162,9 +150,7 @@ export default function SensorsPage() {
 
     setLongitude(String(sensor.longitude));
 
-    setStatus(sensor.status);
-
-    setCurrentNoise(String(sensor.current_noise));
+    setThreshold(String(sensor.noise_threshold));
 
     setShowModal(true);
 
@@ -214,8 +200,7 @@ export default function SensorsPage() {
             location: location,
             latitude: Number(latitude),
             longitude: Number(longitude),
-            status: status,
-            current_noise: Number(currentNoise),
+            noise_threshold: Number(threshold),
           }
         );
 
@@ -232,6 +217,7 @@ export default function SensorsPage() {
           location: location,
           latitude: Number(latitude),
           longitude: Number(longitude),
+          noise_threshold: Number(threshold),
         });
 
       }
@@ -245,13 +231,7 @@ export default function SensorsPage() {
 
     } catch (err) {
 
-      console.error(err);
-
-      setError(
-        editingSensor
-          ? "Failed to update sensor"
-          : "Failed to create sensor"
-      );
+      setError((err as Error).message);
 
     } finally {
 
@@ -293,9 +273,7 @@ export default function SensorsPage() {
 
     } catch (err) {
 
-      console.error(err);
-
-      setError("Failed to delete sensor");
+      setError((err as Error).message);
 
     }
 
@@ -342,7 +320,7 @@ export default function SensorsPage() {
       {/* HEADER */}
       {/* ================================= */}
 
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
 
         <div>
 
@@ -357,7 +335,7 @@ export default function SensorsPage() {
         </div>
 
 
-        <button
+        {canOperate && <button
           onClick={openAddModal}
           className="flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-3 font-semibold text-white hover:bg-blue-700"
         >
@@ -366,7 +344,7 @@ export default function SensorsPage() {
 
           Add Sensor
 
-        </button>
+        </button>}
 
       </div>
 
@@ -375,7 +353,7 @@ export default function SensorsPage() {
       {/* ERROR */}
       {/* ================================= */}
 
-      {error && (
+      {error && !showModal && (
 
   <div className="rounded-xl bg-red-50 px-4 py-3 text-red-600">
 
@@ -414,7 +392,7 @@ export default function SensorsPage() {
       {/* TABLE */}
       {/* ================================= */}
 
-      <div className="overflow-hidden rounded-2xl bg-white shadow-md">
+      <div className="overflow-x-auto rounded-2xl bg-white shadow-md">
 
         <table className="w-full">
 
@@ -431,11 +409,11 @@ export default function SensorsPage() {
               </th>
 
               <th className="px-6 py-4">
-                IP Address
+                Coordinates
               </th>
 
               <th className="px-6 py-4">
-                Battery
+                Alert threshold
               </th>
 
               <th className="px-6 py-4">
@@ -552,31 +530,8 @@ export default function SensorsPage() {
                   </td>
 
 
-                  {/* IP */}
-
-                  <td className="px-6 py-5 text-slate-400">
-
-                    —
-
-                  </td>
-
-
-                  {/* BATTERY */}
-
-                  <td className="px-6 py-5">
-
-                    <div className="flex items-center gap-2 text-slate-400">
-
-                      <BatteryCharging
-                        size={18}
-                      />
-
-                      —
-
-                    </div>
-
-                  </td>
-
+                  <td className="whitespace-nowrap px-6 py-5">{sensor.latitude}, {sensor.longitude}</td>
+                  <td className="whitespace-nowrap px-6 py-5">{sensor.noise_threshold} dB</td>
 
                   {/* STATUS */}
 
@@ -605,7 +560,7 @@ export default function SensorsPage() {
 
                   <td className="px-6 py-5">
 
-                    <div className="flex gap-3">
+                    {canOperate && <div className="flex gap-3">
 
                       {/* EDIT */}
 
@@ -613,6 +568,7 @@ export default function SensorsPage() {
                         onClick={() =>
                           openEditModal(sensor)
                         }
+                        aria-label={`Edit ${sensor.name}`}
                         className="rounded-lg bg-blue-100 p-2 text-blue-600 hover:bg-blue-200"
                       >
 
@@ -627,6 +583,7 @@ export default function SensorsPage() {
                         onClick={() =>
                           handleDelete(sensor)
                         }
+                        aria-label={`Delete ${sensor.name}`}
                         className="rounded-lg bg-red-100 p-2 text-red-600 hover:bg-red-200"
                       >
 
@@ -634,7 +591,7 @@ export default function SensorsPage() {
 
                       </button>
 
-                    </div>
+                    </div>}
 
                   </td>
 
@@ -657,7 +614,7 @@ export default function SensorsPage() {
 
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
 
-          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl">
+          <div role="dialog" aria-modal="true" aria-labelledby="sensor-form-title" className="max-h-full w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
 
             {/* MODAL HEADER */}
 
@@ -665,7 +622,7 @@ export default function SensorsPage() {
 
               <div>
 
-                <h2 className="text-xl font-bold text-slate-900">
+                <h2 id="sensor-form-title" className="text-xl font-bold text-slate-900">
 
                   {editingSensor
                     ? "Edit Sensor"
@@ -685,6 +642,7 @@ export default function SensorsPage() {
 
 
               <button
+                aria-label="Close sensor form"
                 onClick={closeModal}
                 className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
               >
@@ -715,6 +673,7 @@ export default function SensorsPage() {
 
                 <input
                   required
+                  aria-label="Sensor Name" maxLength={100}
                   value={name}
                   onChange={(e) =>
                     setName(e.target.value)
@@ -738,6 +697,7 @@ export default function SensorsPage() {
 
                 <input
                   required
+                  aria-label="Location" maxLength={200}
                   value={location}
                   onChange={(e) =>
                     setLocation(e.target.value)
@@ -765,6 +725,7 @@ export default function SensorsPage() {
                     required
                     type="number"
                     step="any"
+                    aria-label="Latitude" min={-90} max={90}
                     value={latitude}
                     onChange={(e) =>
                       setLatitude(e.target.value)
@@ -788,6 +749,7 @@ export default function SensorsPage() {
                     required
                     type="number"
                     step="any"
+                    aria-label="Longitude" min={-180} max={180}
                     value={longitude}
                     onChange={(e) =>
                       setLongitude(e.target.value)
@@ -801,69 +763,12 @@ export default function SensorsPage() {
               </div>
 
 
-              {/* EDIT-ONLY FIELDS */}
-
-              {editingSensor && (
-
-                <>
-
-                  <div>
-
-                    <label className="mb-1 block text-sm font-medium text-slate-700">
-
-                      Status
-
-                    </label>
-
-                    <select
-                      value={status}
-                      onChange={(e) =>
-                        setStatus(e.target.value)
-                      }
-                      className="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-blue-500"
-                    >
-
-                      <option value="Online">
-                        Online
-                      </option>
-
-                      <option value="Offline">
-                        Offline
-                      </option>
-
-                      <option value="Warning">
-                        Warning
-                      </option>
-
-                    </select>
-
-                  </div>
-
-
-                  <div>
-
-                    <label className="mb-1 block text-sm font-medium text-slate-700">
-
-                      Current Noise (dB)
-
-                    </label>
-
-                    <input
-                      type="number"
-                      step="0.1"
-                      value={currentNoise}
-                      onChange={(e) =>
-                        setCurrentNoise(e.target.value)
-                      }
-                      className="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-blue-500"
-                    />
-
-                  </div>
-
-                </>
-
-              )}
-
+              <label className="grid gap-1">Alert threshold (dB)
+                <input required type="number" min={0} max={200} step="any"
+                  value={threshold} onChange={(event) => setThreshold(event.target.value)}
+                  className="rounded-xl border border-slate-300 p-3" />
+              </label>
+              {error && <p role="alert" className="text-red-700">{error}</p>}
 
               {/* BUTTONS */}
 

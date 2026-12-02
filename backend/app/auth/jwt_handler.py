@@ -1,5 +1,5 @@
 from datetime import datetime, timedelta, timezone
-from jose import jwt
+from jose import JWTError, jwt
 
 from app.config import (
     SECRET_KEY,
@@ -24,15 +24,13 @@ def create_access_token(data: dict):
 
     return token
 
-from jose import JWTError, jwt
-
-
 def decode_access_token(token: str):
     try:
         payload = jwt.decode(
             token,
             SECRET_KEY,
-            algorithms=[ALGORITHM]
+            algorithms=[ALGORITHM],
+            options={"require_exp": True, "require_sub": True},
         )
         return payload
 

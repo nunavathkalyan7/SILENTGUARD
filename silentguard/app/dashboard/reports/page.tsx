@@ -1,184 +1,73 @@
 "use client";
 
-import {
-  Download,
-  Calendar,
-  TrendingUp,
-  Volume2,
-  AlertTriangle,
-  BarChart3,
-} from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+import { request, type Reading, type Sensor } from "../../lib/api";
 
 export default function ReportsPage() {
+  const [sensors, setSensors] = useState<Sensor[]>();
+  const [report, setReport] = useState<Reading[]>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    request<Sensor[]>("/sensors/").then(setSensors).catch((err: Error) => setError(err.message));
+  }, []);
+  async function generate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const values = new FormData(event.currentTarget);
+    const start = String(values.get("start") || "");
+    const end = String(values.get("end") || "");
+    setReport(undefined);
+    setError("");
+    if (start && end && start > end) {
+      setError("The end date must be on or after the start date.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const readings = await request<Reading[]>(`/readings/${Number(values.get("sensor"))}`);
+      setReport(readings.filter((reading) => {
+        const date = new Date(reading.recorded_at);
+        if (start && date < new Date(`${start}T00:00:00`)) return false;
+        if (!end) return true;
+        const dayAfterEnd = new Date(`${end}T00:00:00`);
+        dayAfterEnd.setDate(dayAfterEnd.getDate() + 1);
+        return date < dayAfterEnd;
+      }));
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  function download() {
+    if (!report?.length) return;
+    const rows = report.map((reading) => [reading.id, reading.sensor_id, reading.noise_level, reading.recorded_at].join(","));
+    const url = URL.createObjectURL(new Blob([["id,sensor_id,noise_db,recorded_at", ...rows].join("\n")], { type: "text/csv" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "silentguard-readings.csv";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
   return (
-    <div className="space-y-8">
-      {/* Header */}
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-        <div>
-          <h1 className="text-3xl font-bold text-slate-900">
-            Reports & Analytics
-          </h1>
-
-          <p className="mt-2 text-slate-600">
-            Analyze historical noise pollution data and export reports.
-          </p>
-        </div>
-
-        <button className="flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-3 font-semibold text-white transition hover:bg-blue-700">
-          <Download size={18} />
-          Export Report
-        </button>
-      </div>
-
-      {/* Filters */}
-      <div className="flex flex-col gap-4 rounded-2xl bg-white p-6 shadow-md lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex items-center gap-3">
-          <Calendar className="text-blue-600" />
-
-          <input
-            type="date"
-            className="rounded-lg border px-4 py-2"
-          />
-
-          <span className="font-medium">to</span>
-
-          <input
-            type="date"
-            className="rounded-lg border px-4 py-2"
-          />
-        </div>
-
-        <select className="rounded-lg border px-4 py-2">
-          <option>Daily Report</option>
-          <option>Weekly Report</option>
-          <option>Monthly Report</option>
-          <option>Yearly Report</option>
-        </select>
-      </div>
-
-      {/* Summary Cards */}
-      <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-2xl bg-white p-6 shadow-md">
-          <Volume2 className="text-blue-600" size={28} />
-
-          <p className="mt-4 text-sm text-slate-500">
-            Average Noise
-          </p>
-
-          <h2 className="mt-2 text-3xl font-bold">
-            71 dB
-          </h2>
-        </div>
-
-        <div className="rounded-2xl bg-white p-6 shadow-md">
-          <TrendingUp className="text-green-600" size={28} />
-
-          <p className="mt-4 text-sm text-slate-500">
-            Maximum Noise
-          </p>
-
-          <h2 className="mt-2 text-3xl font-bold">
-            98 dB
-          </h2>
-        </div>
-
-        <div className="rounded-2xl bg-white p-6 shadow-md">
-          <AlertTriangle className="text-red-600" size={28} />
-
-          <p className="mt-4 text-sm text-slate-500">
-            Critical Alerts
-          </p>
-
-          <h2 className="mt-2 text-3xl font-bold">
-            42
-          </h2>
-        </div>
-
-        <div className="rounded-2xl bg-white p-6 shadow-md">
-          <BarChart3 className="text-yellow-600" size={28} />
-
-          <p className="mt-4 text-sm text-slate-500">
-            Total Readings
-          </p>
-
-          <h2 className="mt-2 text-3xl font-bold">
-            18,524
-          </h2>
-        </div>
-      </div>
-
-      {/* Report Table */}
-      <div className="overflow-hidden rounded-2xl bg-white shadow-md">
-        <div className="border-b px-6 py-4">
-          <h2 className="text-xl font-bold text-slate-800">
-            Generated Reports
-          </h2>
-        </div>
-
-        <table className="w-full">
-          <thead className="bg-slate-100">
-            <tr className="text-left text-sm text-slate-600">
-              <th className="px-6 py-4">Report</th>
-              <th className="px-6 py-4">Generated On</th>
-              <th className="px-6 py-4">Period</th>
-              <th className="px-6 py-4">Status</th>
-              <th className="px-6 py-4">Action</th>
-            </tr>
-          </thead>
-
-          <tbody>
-            {[
-              {
-                name: "Daily Report",
-                date: "24 Jul 2026",
-                period: "1 Day",
-                status: "Ready",
-              },
-              {
-                name: "Weekly Report",
-                date: "20 Jul 2026",
-                period: "7 Days",
-                status: "Ready",
-              },
-              {
-                name: "Monthly Report",
-                date: "01 Jul 2026",
-                period: "30 Days",
-                status: "Ready",
-              },
-            ].map((report) => (
-              <tr
-                key={report.name}
-                className="border-t hover:bg-slate-50"
-              >
-                <td className="px-6 py-5 font-semibold">
-                  {report.name}
-                </td>
-
-                <td className="px-6 py-5">
-                  {report.date}
-                </td>
-
-                <td className="px-6 py-5">
-                  {report.period}
-                </td>
-
-                <td className="px-6 py-5">
-                  <span className="rounded-full bg-green-100 px-3 py-1 text-sm font-medium text-green-600">
-                    {report.status}
-                  </span>
-                </td>
-
-                <td className="px-6 py-5">
-                  <button className="rounded-lg bg-blue-100 px-4 py-2 text-blue-600 transition hover:bg-blue-200">
-                    Download
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
+    <section className="space-y-4">
+      <h1 className="text-3xl font-bold">Reading reports</h1>
+      {error && <p role="alert">{error}</p>}
+      {!sensors && !error && <p role="status">Loading sensors…</p>}
+      {sensors?.length === 0 && <p>Add a sensor before generating a report.</p>}
+      {!!sensors?.length && <form onSubmit={generate} className="flex flex-wrap items-end gap-4 rounded bg-white p-4">
+        <label className="grid gap-1">Sensor<select name="sensor" className="rounded border p-2">{sensors.map((sensor) => <option key={sensor.id} value={sensor.id}>{sensor.name}</option>)}</select></label>
+        <label className="grid gap-1">Start date<input name="start" type="date" className="rounded border p-2" /></label>
+        <label className="grid gap-1">End date<input name="end" type="date" className="rounded border p-2" /></label>
+        <button disabled={busy} className="rounded bg-blue-700 p-2 text-white disabled:opacity-50">{busy ? "Loading…" : "Generate report"}</button>
+      </form>}
+      {report?.length === 0 && <p>No readings in the selected period.</p>}
+      {!!report?.length && <div className="overflow-auto rounded bg-white p-4">
+        <button className="mb-4 rounded bg-blue-700 p-2 text-white" onClick={download}>Download CSV</button>
+        <table className="w-full text-left"><thead><tr><th>Recorded</th><th>Noise (dB)</th></tr></thead>
+          <tbody>{report.map((reading) => <tr key={reading.id}><td>{new Date(reading.recorded_at).toLocaleString()}</td><td>{reading.noise_level}</td></tr>)}</tbody>
         </table>
-      </div>
-    </div>
+      </div>}
+    </section>
   );
 }

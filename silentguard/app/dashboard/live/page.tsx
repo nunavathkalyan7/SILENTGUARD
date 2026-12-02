@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
 import {
   LineChart,
@@ -12,27 +12,29 @@ import {
   ResponsiveContainer,
 } from "recharts";
 
-import { API_URL, getReadings } from "../../lib/api";
+import { API_URL, getReadings, getSensors, request, type Reading, type Sensor } from "../../lib/api";
+import { getToken, logout, useCanOperate } from "../../lib/auth";
+
+const chartLimit = 300;
 
 
 // ==========================================
 // TYPES
 // ==========================================
 
-type Sensor = {
-  id: number;
-  name: string;
-  location: string;
-  status: string;
-  current_noise: number;
-};
+type StreamEvent =
+  | { type: "ready" }
+  | { type: "reading"; reading: Reading };
 
-type Reading = {
-  id: number;
-  sensor_id: number;
-  noise_level: number;
-  recorded_at: string;
-};
+function mergeReadings(current: Reading[], incoming: Reading[]) {
+  const byId = new Map(current.map((reading) => [reading.id, reading]));
+  incoming.forEach((reading) => byId.set(reading.id, reading));
+  return [...byId.values()].sort(
+    (a, b) =>
+      new Date(a.recorded_at).getTime() - new Date(b.recorded_at).getTime() ||
+      a.id - b.id
+  ).slice(-chartLimit);
+}
 
 
 // ==========================================
@@ -40,6 +42,28 @@ type Reading = {
 // ==========================================
 
 export default function LivePage() {
+  const canOperate = useCanOperate();
+  const [saving, setSaving] = useState(false);
+  const [submission, setSubmission] = useState("");
+
+  async function submitReading(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (selectedSensor === null || saving) return;
+    const level = Number(new FormData(event.currentTarget).get("level"));
+    setSaving(true);
+    setSubmission("");
+    try {
+      await request<Reading>("/readings/", {
+        method: "POST",
+        body: JSON.stringify({ sensor_id: selectedSensor, noise_level: level }),
+      });
+      setSubmission(`Saved ${level} dB.`);
+    } catch (err) {
+      setSubmission((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
 
   const [sensors, setSensors] = useState<Sensor[]>([]);
 
@@ -60,169 +84,93 @@ export default function LivePage() {
   // GET SENSORS
   // ==========================================
 
-  async function loadSensors() {
-
-    try {
-
-      const token =
-        localStorage.getItem("token");
-
-      const response = await fetch(
-        `${API_URL}/sensors/`,
-        {
-          method: "GET",
-
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-
-          cache: "no-store",
-        }
-      );
-
-
-      if (!response.ok) {
-
-        const errorData =
-          await response.text();
-
-        console.error(
-          "Sensors API error:",
-          response.status,
-          errorData
-        );
-
-        throw new Error(
-          "Failed to load sensors"
-        );
-      }
-
-
-      const data: Sensor[] =
-        await response.json();
-
-
-      setSensors(data);
-
-
-      // Automatically select first sensor
-
-      if (
-        data.length > 0 &&
-        selectedSensor === null
-      ) {
-        setSelectedSensor(data[0].id);
-      }
-
-    } catch (error) {
-
-      console.error(
-        "Failed to load sensors:",
-        error
-      );
-
-      setError(
-        "Failed to load sensors"
-      );
-    }
-  }
-
-
-  // ==========================================
-  // GET READINGS
-  // ==========================================
-
-  async function loadReadings(
-    sensorId: number
-  ) {
-
-    try {
-
-      console.log(
-        "Loading readings for sensor:",
-        sensorId
-      );
-
-
-      const data: Reading[] =
-        await getReadings(sensorId);
-
-
-      console.log(
-        "Readings received:",
-        data
-      );
-
-
-      setReadings(data);
-
-      setError("");
-
-    } catch (error) {
-
-      console.error(
-        "Failed to load readings:",
-        error
-      );
-
-      setError(
-        "Failed to load readings"
-      );
-
-    } finally {
-
-      setLoading(false);
-    }
-  }
-
-
-  // ==========================================
-  // LOAD SENSORS ON PAGE LOAD
-  // ==========================================
-
   useEffect(() => {
-
-    loadSensors();
-
+    getSensors().then((items) => {
+      setSensors(items);
+      setSelectedSensor(items[0]?.id ?? null);
+      if (items.length === 0) setLoading(false);
+    }).catch((err: Error) => {
+      setError(err.message);
+      setLoading(false);
+    });
   }, []);
 
 
   // ==========================================
-  // LOAD READINGS
-  // AND REFRESH EVERY 5 SECONDS
+  // LOAD HISTORY AND SUBSCRIBE TO LIVE READINGS
   // ==========================================
 
   useEffect(() => {
 
-    if (selectedSensor === null) {
-      return;
+    if (selectedSensor === null) return;
+    const sensorId = selectedSensor;
+    const url = new URL(`${API_URL}/readings/ws/${sensorId}`);
+    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+    let active = true;
+    let socket: WebSocket | undefined;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let retryDelay = 1000;
+
+    function connect() {
+      const token = getToken();
+      if (!token) {
+        setError("Sign in again to view live readings.");
+        setLoading(false);
+        return;
+      }
+
+      const connection = new WebSocket(url);
+      socket = connection;
+      connection.onopen = () => {
+        if (active) connection.send(token);
+      };
+      connection.onmessage = async (event) => {
+        if (!active) return;
+        const message: StreamEvent = JSON.parse(event.data);
+        if (message.type === "reading") {
+          setReadings((current) => mergeReadings(current, [message.reading]));
+          return;
+        }
+
+        retryDelay = 1000;
+        try {
+          // Subscribe first so readings saved during this request also arrive live.
+          const history: Reading[] = await getReadings(sensorId, chartLimit);
+          if (!active || connection.readyState !== WebSocket.OPEN) return;
+          setReadings((current) => mergeReadings(current, history));
+          setError("");
+          setLoading(false);
+        } catch {
+          if (active && connection.readyState === WebSocket.OPEN) {
+            setError("Failed to load reading history.");
+            setLoading(false);
+          }
+        }
+      };
+      connection.onclose = (event) => {
+        if (!active) return;
+        setLoading(false);
+        if (event.code === 4401 || event.code === 4404) {
+          if (event.code === 4401) {
+            logout();
+            window.location.replace("/login");
+          } else {
+            setError("This sensor is no longer available.");
+          }
+          return;
+        }
+
+        setError("Live connection lost. Reconnecting…");
+        retry = setTimeout(connect, retryDelay);
+        retryDelay = Math.min(retryDelay * 2, 15000);
+      };
     }
 
-
-    // Load immediately
-
-    loadReadings(selectedSensor);
-
-
-    // Refresh every 5 seconds
-
-    const interval = setInterval(() => {
-
-      console.log(
-        "Refreshing readings..."
-      );
-
-      loadReadings(selectedSensor);
-
-    }, 5000);
-
-
-    // Cleanup interval
-
+    connect();
     return () => {
-
-      clearInterval(interval);
-
+      active = false;
+      clearTimeout(retry);
+      socket?.close();
     };
 
   }, [selectedSensor]);
@@ -301,14 +249,15 @@ export default function LivePage() {
 
       <div className="rounded-2xl bg-white p-6 shadow-md">
 
-        <label className="mb-2 block font-semibold text-slate-700">
+        <label htmlFor="live-sensor" className="mb-2 block font-semibold text-slate-700">
 
           Select Sensor
 
         </label>
 
 
-        <select
+        <select id="live-sensor"
+          disabled={saving}
 
           value={
             selectedSensor ?? ""
@@ -320,11 +269,13 @@ export default function LivePage() {
               Number(e.target.value);
 
             setSelectedSensor(value);
+            setSubmission("");
 
             // Reset readings when
             // changing sensor
 
             setReadings([]);
+            setError("");
 
             setLoading(true);
 
@@ -364,6 +315,20 @@ export default function LivePage() {
           )}
 
         </select>
+        {canOperate && currentSensor && (
+          <form onSubmit={submitReading} className="mt-5 grid max-w-md gap-2">
+            <label htmlFor="manual-level" className="font-semibold">Manual reading (dB)</label>
+            <p className="text-sm text-slate-600">Saves a reading for this sensor. Values above {currentSensor.noise_threshold} dB trigger an alert.</p>
+            <div className="flex gap-2">
+              <input id="manual-level" name="level" type="number" min="0" max="200" step="any"
+                required className="min-w-0 flex-1 rounded border p-2" />
+              <button disabled={saving} className="rounded bg-blue-700 px-4 py-2 text-white">
+                {saving ? "Saving..." : "Submit reading"}
+              </button>
+            </div>
+            <p role="status" className="text-sm">{submission}</p>
+          </form>
+        )}
 
       </div>
 
@@ -417,7 +382,7 @@ export default function LivePage() {
 
           <p className="text-sm text-slate-500">
 
-            Total Readings
+            Readings in Chart
 
           </p>
 
@@ -518,6 +483,7 @@ export default function LivePage() {
             <ResponsiveContainer
               width="100%"
               height="100%"
+              initialDimension={{ width: 320, height: 320 }}
             >
 
               <LineChart
@@ -570,7 +536,7 @@ export default function LivePage() {
 
                   strokeWidth={3}
 
-                  dot={false}
+                  dot={readings.length === 1}
 
                   isAnimationActive={false}
 

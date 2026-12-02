@@ -1,5 +1,10 @@
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+
+from app.models.alert import Alert
+from app.models.noise_reading import NoiseReading
 
 from app.database import get_db
 from app.models.sensor import Sensor
@@ -8,7 +13,7 @@ from app.schemas.sensor import (
     SensorUpdate,
     SensorResponse
 )
-from app.auth.current_user import get_current_user
+from app.auth.current_user import get_current_user, require_operator
 from app.models.user import User
 
 
@@ -30,13 +35,14 @@ router = APIRouter(
 def create_sensor(
     sensor: SensorCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_operator)
 ):
     new_sensor = Sensor(
         name=sensor.name,
         location=sensor.location,
         latitude=sensor.latitude,
         longitude=sensor.longitude,
+        noise_threshold=sensor.noise_threshold,
         status="Offline",
         current_noise=0
     )
@@ -60,7 +66,7 @@ def get_sensors(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    sensors = db.query(Sensor).all()
+    sensors = db.query(Sensor).order_by(Sensor.id).all()
 
     return sensors
 
@@ -101,7 +107,7 @@ def update_sensor(
     sensor_id: int,
     sensor_data: SensorUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_operator)
 ):
     sensor = db.query(Sensor).filter(
         Sensor.id == sensor_id
@@ -117,8 +123,9 @@ def update_sensor(
     sensor.location = sensor_data.location
     sensor.latitude = sensor_data.latitude
     sensor.longitude = sensor_data.longitude
-    sensor.status = sensor_data.status
-    sensor.current_noise = sensor_data.current_noise
+    for field in ('noise_threshold', 'status', 'current_noise'):
+        if (value := getattr(sensor_data, field)) is not None:
+            setattr(sensor, field, value)
 
     db.commit()
     db.refresh(sensor)
@@ -135,7 +142,7 @@ def update_sensor(
 def delete_sensor(
     sensor_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_operator)
 ):
     sensor = db.query(Sensor).filter(
         Sensor.id == sensor_id
@@ -147,8 +154,15 @@ def delete_sensor(
             detail="Sensor not found"
         )
 
+    if any(db.scalar(select(model.id).where(model.sensor_id == sensor_id).limit(1))
+           is not None for model in (NoiseReading, Alert)):
+        raise HTTPException(409, "This sensor has recorded history and cannot be deleted.")
     db.delete(sensor)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(409, "This sensor has recorded history and cannot be deleted.") from error
 
     return {
         "message": "Sensor deleted successfully"

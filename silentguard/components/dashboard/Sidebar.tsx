@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { logout } from "@/app/lib/auth";
+import { usePathname, useRouter } from "next/navigation";
 import { UserCircle } from "lucide-react";
 import { BellRing } from "lucide-react";
 import {
@@ -60,9 +61,10 @@ const menuItems = [
 
 export default function Sidebar() {
   const pathname = usePathname();
+  const router = useRouter();
 
   return (
-    <aside className="flex h-screen w-72 flex-col bg-slate-900 text-white shadow-xl">
+    <aside className="flex w-full flex-col lg:min-h-screen lg:w-64 lg:shrink-0 bg-slate-900 text-white shadow-xl">
       {/* Logo */}
       <div className="flex items-center gap-3 border-b border-slate-800 px-6 py-6">
         <div className="rounded-xl bg-blue-600 p-3">
@@ -83,13 +85,12 @@ export default function Sidebar() {
           Navigation
         </p>
 
-        <div className="space-y-2">
+        <div className="grid grid-cols-2 gap-2 lg:grid-cols-1">
           {menuItems.map((item) => {
             const Icon = item.icon;
 
             const active =
-              pathname === item.href ||
-              pathname.startsWith(item.href + "/");
+              pathname === item.href;
 
             return (
               <Link
@@ -111,7 +112,7 @@ export default function Sidebar() {
 
       {/* Footer */}
       <div className="border-t border-slate-800 p-4">
-        <button className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-slate-300 transition hover:bg-red-600 hover:text-white">
+        <button onClick={() => { logout(); router.replace("/login"); }} className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-slate-300 transition hover:bg-red-600 hover:text-white">
           <LogOut size={20} />
           Logout
         </button>
